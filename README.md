@@ -1,2 +1,9 @@
-# linuxtor-hello
-A lightweight Linux gaming setup tool that automatically detects your distribution and helps you install essential gaming packages.
+# Linuxtor
+
+Dağıtımı algılayıp oyun paketlerini kurar. CachyOS Hello’dan esinlenildi.
+
+    cargo build --release
+
+Tux: Larry Ewing (lewing@isc.tamu.edu), GIMP. Montserrat yazı tipi: SIL Open Font License.
+
+Logolar: Simple Icons (CC0). Markalar sahiplerine aittir.

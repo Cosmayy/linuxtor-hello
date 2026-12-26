@@ -1,0 +1,13 @@
+[package]
+name = "oyunkur"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+
+[dependencies]
+eframe = "0.31"
+egui_extras = { version = "0.31", features = ["svg", "image"] }
+
+[profile.release]
+strip = true
+lto = true

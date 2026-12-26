@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Linuxtor
+Comment=Oyun paketlerini kur
+Exec=linuxtor
+Icon=linuxtor
+Categories=System;
+Terminal=false
