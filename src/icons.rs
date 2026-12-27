@@ -3,7 +3,7 @@ use eframe::egui;
 /// Gömülü logo (Simple Icons, CC0). Logosu olmayanlar için None.
 pub fn logo(key: &str) -> Option<egui::ImageSource<'static>> {
     let key = match key {
-        "steam-installer" => "steam", "Heroic (Flatpak)" => "heroicgameslauncher", "Faugus (Flatpak)" => "faugus-launcher", k if k.contains("proton") && !k.contains("cachyos-gaming") => "proton", "vulkan-tools" => "vulkan", "heroic" | "heroic-games-launcher" => "heroicgameslauncher",
+        "steam-installer" => "steam", "Heroic (Flatpak)" | "Heroic (Normal)" => "heroicgameslauncher", "Faugus (Flatpak)" | "Faugus (Normal)" => "faugus-launcher", k if k.contains("proton") && !k.contains("cachyos-gaming") => "proton", "vulkan-tools" => "vulkan", "heroic" | "heroic-games-launcher" => "heroicgameslauncher",
         "arch" => "archlinux", "faugus" => "faugus-launcher", "void" => "voidlinux", "opensuse-tumbleweed" => "opensuse", "nobara" => "nobaralinux",
         "mint" => "linuxmint", "pop" => "popos", k if k.starts_with("wine") && k != "winetricks" => "wine", k => k,
     };
@@ -36,14 +36,15 @@ pub fn logo(key: &str) -> Option<egui::ImageSource<'static>> {
     })
 }
 
-pub const CATEGORIES: [&str; 6] = ["Başlatıcılar", "Ek seçenek (Flatpak)", "Uyumluluk", "Performans ve araçlar", "Yazı tipleri", "Kütüphaneler"];
+pub const CATEGORIES: [&str; 7] = ["Başlatıcılar", "Ek seçenek (Normal)", "Ek seçenek (Flatpak)", "Uyumluluk", "Performans ve araçlar", "Yazı tipleri", "Kütüphaneler"];
 
 pub fn category(p: &str) -> usize {
-    if p.ends_with("(Flatpak)") { return 1; }
+    if p.ends_with("(Normal)") { return 1; }
+    if p.ends_with("(Flatpak)") { return 2; }
     let has = |list: &[&str]| list.iter().any(|k| p.contains(k));
     if has(&["steam", "lutris", "heroic", "faugus", "umu", "cachyos-gaming-applications"]) { 0 }
-    else if has(&["wine", "proton", "cachyos-gaming-meta"]) { 2 }
-    else if has(&["mangohud", "goverlay", "gamescope", "gamemode", "vulkan-tools"]) { 3 }
-    else if has(&["font", "ttf-", "wqy"]) { 4 }
-    else { 5 }
+    else if has(&["wine", "proton", "cachyos-gaming-meta"]) { 3 }
+    else if has(&["mangohud", "goverlay", "gamescope", "gamemode", "vulkan-tools"]) { 4 }
+    else if has(&["font", "ttf-", "wqy"]) { 5 }
+    else { 6 }
 }

@@ -1,6 +1,35 @@
 pub const FLATPAKS: [(&str, &str); 2] = [("Heroic (Flatpak)", "com.heroicgameslauncher.hgl"), ("Faugus (Flatpak)", "io.github.Faugus.faugus-launcher")];
 
-pub struct Plan { pub id: &'static str, pub name: &'static str, pre: &'static str, cmd: &'static str, pub pkgs: &'static str }
+const HEROIC_DEB: &str = r#"apt-get -y install curl
+d=$(mktemp -d); chmod 755 "$d"
+url=$(curl -fsSL https://api.github.com/repos/Heroic-Games-Launcher/HeroicGamesLauncher/releases/latest | grep -o 'https://[^"]*amd64\.deb' | head -n1)
+curl -fsSL -o "$d/heroic.deb" "$url"
+apt-get -y --no-remove install "$d/heroic.deb"
+rm -r "$d""#;
+
+/// Flatpak dışındaki kurulum yolları. Yol yoksa None.
+fn normal(id: &str, app: &str) -> Option<String> {
+    Some(match (id, app) {
+        ("cachyos", "Heroic") => "pacman -Syu --needed --noconfirm heroic-games-launcher".into(),
+        ("cachyos", "Faugus") => "pacman -Syu --needed --noconfirm faugus-launcher".into(),
+        ("fedora", "Heroic") => "dnf -y copr enable atim/heroic-games-launcher\ndnf -y install heroic-games-launcher-bin".into(),
+        ("fedora", "Faugus") => "dnf -y copr enable faugus/faugus-launcher\ndnf -y install faugus-launcher".into(),
+        ("ubuntu" | "debian", "Heroic") => format!("apt-get update\n{HEROIC_DEB}"),
+        ("ubuntu", "Faugus") => "dpkg --add-architecture i386\nadd-apt-repository -y ppa:faugus/faugus-launcher\napt-get update\napt-get -y --no-remove install faugus-launcher".into(),
+        ("debian", "Faugus") => r#"dpkg --add-architecture i386
+apt-get update
+apt-get -y install curl
+d=$(mktemp -d); chmod 755 "$d"
+curl -fsSL -o "$d/faugus.deb" https://github.com/Faugus/faugus-launcher/releases/download/2.7.0/faugus-launcher_2.7.0-1_all.deb
+apt-get -y --no-remove install "$d/faugus.deb"
+rm -r "$d""#.into(),
+        _ => return None,
+    })
+}
+
+pub const NORMALS: [(&str, &str); 2] = [("Heroic (Normal)", "Heroic"), ("Faugus (Normal)", "Faugus")];
+
+pub struct Plan { pub id: &'static str, pub name: &'static str, pre: &'static str, cmd: &'static str, pub pkgs: &'static str, pub arm: bool }
 
 const NIXOS: &str = r#"C=/etc/nixos/configuration.nix
 M=/etc/nixos/oyunkur.nix
@@ -31,7 +60,39 @@ nixos-rebuild switch || { cp "$B" "$C"; echo "Derleme başarısız, configuratio
 
 impl Plan {
     /// Seçilen paketlerden root olarak çalışacak betiği üretir.
+    /// x86_64 dışında Steam, Wine ve 32 bit paketler yoktur; yalnızca taşınabilir olanlar kalır.
+    pub fn for_arch(mut self, arch: &str) -> Plan {
+        if arch == "x86_64" { return self; }
+        self.arm = true;
+        const PORTABLE: [&str; 9] = ["lutris", "mangohud", "vulkan-tools", "mesa-vulkan-drivers", "libvulkan1", "libvulkan1-32bit", "fonts-liberation", "liberation-fonts", "ttf-liberation"];
+        self.pkgs = Box::leak(self.pkgs.split(' ').filter(|p| PORTABLE.contains(p) && !p.ends_with("32bit")).collect::<Vec<_>>().join(" ").into_boxed_str());
+        self.pre = match self.id {
+            "ubuntu" | "debian" => "apt-get update",
+            "void" => "xbps-install -Syu -y",
+            "fedora" => "true",
+            _ => self.pre,
+        };
+        if self.id == "cachyos" {
+            self.pkgs = "lutris";
+            self.pre = "true";
+        }
+        if self.id == "nixos" { self.pkgs = "lutris"; }
+        self
+    }
+
+    pub fn has_normal(&self, app: &str) -> bool { !self.arm && normal(self.id, app).is_some() }
+
     pub fn script(&self, selected: &[&str]) -> String {
+        let extra: Vec<_> = NORMALS.iter().filter(|n| selected.contains(&n.0)).filter_map(|n| normal(self.id, n.1)).collect();
+        let rest: Vec<_> = selected.iter().copied().filter(|p| !NORMALS.iter().any(|n| n.0 == *p)).collect();
+        if extra.is_empty() {
+            return self.base_script(&rest);
+        }
+        let base = if rest.is_empty() { String::new() } else { format!("{}\n", self.base_script(&rest)) };
+        format!("{base}{}", extra.join("\n"))
+    }
+
+    fn base_script(&self, selected: &[&str]) -> String {
         let ids: Vec<_> = FLATPAKS.iter().filter(|f| selected.contains(&f.0)).map(|f| f.1).collect();
         let native: Vec<_> = selected.iter().copied().filter(|p| !FLATPAKS.iter().any(|f| f.0 == *p)).collect();
         if ids.is_empty() {
@@ -60,7 +121,10 @@ impl Plan {
 
     fn native_script(&self, selected: &[&str]) -> String {
         if self.id == "nixos" {
-            return NIXOS.replace("@PKGS@", &format!("    {}", selected.join(" ")));
+            let module = NIXOS.replace("@PKGS@", &format!("    {}", selected.join(" ")));
+            if !self.arm { return module; }
+            return module.lines().filter(|l| !["enable32Bit", "programs.steam", "programs.gamescope", "split_lock"].iter().any(|x| l.contains(x)))
+                .collect::<Vec<_>>().join("\n");
         }
         format!("{}\n{} {}", self.pre, self.cmd, selected.join(" "))
     }
@@ -78,7 +142,7 @@ pub fn plan(id: &str) -> Option<Plan> {
         "nixos" => ("nixos", "NixOS", "", "", "lutris heroic faugus-launcher mangohud goverlay umu-launcher protontricks winetricks wineWow64Packages.stable vulkan-tools"),
         _ => return None,
     };
-    Some(Plan { id, name, pre, cmd, pkgs })
+    Some(Plan { id, name, pre, cmd, pkgs, arm: false })
 }
 
 /// /etc/os-release içeriğinden kurulum planını seçer.
@@ -112,6 +176,14 @@ mod tests {
         assert_eq!(name("ID=bazzite\nID_LIKE=fedora"), None);
     }
     #[test]
+    fn arm_has_no_x86_packages() {
+        for id in ["arch", "ubuntu", "debian", "fedora", "void", "opensuse-tumbleweed"] {
+            let p = plan(id).unwrap().for_arch("aarch64");
+            let script = p.script(&p.pkgs.split(' ').collect::<Vec<_>>());
+            assert!(!p.pkgs.is_empty() && !script.contains("i386") && !script.contains("steam"), "{id}: {script}");
+        }
+    }
+    #[test]
     fn scripts_parse() {
         for id in ["cachyos", "arch", "ubuntu", "debian", "fedora", "void", "opensuse-tumbleweed", "nixos"] {
             let p = plan(id).unwrap();
@@ -119,6 +191,13 @@ mod tests {
             assert!(!script.contains("sudo ") && !script.contains("@PKGS@"), "{id}");
             let ok = std::process::Command::new("bash").args(["-n", "-c", &script]).status().unwrap();
             assert!(ok.success(), "{id}");
+            for n in super::NORMALS {
+                if p.has_normal(n.1) {
+                    let s = p.script(&[n.0]);
+                    assert!(!s.contains("(Normal)"), "{id}");
+                    assert!(std::process::Command::new("bash").args(["-n", "-c", &s]).status().unwrap().success(), "{id}");
+                }
+            }
             let extra = p.script(&[super::FLATPAKS[0].0]);
             assert!(extra.contains("com.heroicgameslauncher.hgl") && !extra.contains("Heroic ("), "{id}");
             assert!(std::process::Command::new("bash").args(["-n", "-c", &extra]).status().unwrap().success(), "{id}");
